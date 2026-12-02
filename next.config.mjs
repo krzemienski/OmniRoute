@@ -347,6 +347,11 @@ const nextConfig = {
     // resolves the same circular graph via live bindings, so keep the SDK
     // out of the webpack server bundle.
     "@modelcontextprotocol/sdk",
+    // @peculiar/x509 2.x (via @simplewebauthn/server) no longer imports reflect-metadata itself.
+    // Bundled, tsyringe can evaluate before simplewebauthn's polyfill import, and page-data
+    // collection for /api/auth/passkey/* fails with "tsyringe requires a reflect polyfill".
+    // Node's native loader evaluates it in order (verified with node 22 and 26).
+    "@simplewebauthn/server",
     "child_process",
     "fs",
     "path",
