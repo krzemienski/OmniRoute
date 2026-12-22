@@ -15,6 +15,7 @@ import { finitePercentUsed, remainingPercentFromQuotaWindows } from "../antigrav
 import { getActiveAntigravityVerificationCooldown } from "../antigravityVerification.ts";
 import { errorResponse } from "../../utils/error.ts";
 import { isContentPolicyRefusal } from "../../utils/contentPolicyError.ts";
+import { isQuotaExhaustedText } from "../../config/errorConfig.ts";
 import { parseModel } from "../model.ts";
 import { isSelfInflictedUpstreamTimeout } from "../../handlers/chatCore/cooldownClassification.ts";
 import {
@@ -625,6 +626,19 @@ export function isInputBoundRequestFailure(error?: {
   return INPUT_BOUND_ERROR_CODES.has(code) || INPUT_BOUND_ERROR_CODES.has(type);
 }
 
+// Providers that answer an exhausted account allowance with a plain-text
+// invalid_request_error and no structured code (Claude OAuth: "You're out of extra usage").
+// Any other invalid_request_error may quote the caller's input back ("Invalid value for
+// 'model': 'quota exceeded'"), so a quota phrase there must not cool a healthy connection
+// (same rule as creditsExhaustedForStatus for credit phrases on a 400).
+const MESSAGE_ONLY_QUOTA_REQUEST_ERROR_PROVIDERS = new Set(["claude"]);
+
+function isMessageOnlyAccountQuota(provider: string, errorText: string): boolean {
+  return (
+    MESSAGE_ONLY_QUOTA_REQUEST_ERROR_PROVIDERS.has(provider) && isQuotaExhaustedText(errorText)
+  );
+}
+
 /**
  * #10460's provider-wide unsupported 400, without the codex ChatGPT-account refusal. #10460
  * excludes the ambiguous access/permission phrasing, but its strict subset still matches
@@ -722,6 +736,9 @@ export function shouldSkipConnDisable(
       type: result.errorType,
       status: result.status,
     }) &&
+      // An account-quota signal ("out of extra usage") relayed as invalid_request_error is
+      // account-scoped: cool the connection down and fail over instead of returning the 400.
+      !isMessageOnlyAccountQuota(provider, errorText) &&
       !(provider === "cursor" && isModelNotFound404(result.status, errorText)) &&
       !(
         result.status === 410 ||
